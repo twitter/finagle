@@ -2,8 +2,11 @@ package com.twitter.finagle.http2.transport.client
 
 import com.twitter.finagle.Stack.Params
 import com.twitter.finagle._
-import com.twitter.finagle.client.{DefaultPool, EndpointerModule, StackClient}
-import com.twitter.finagle.http.{Request, Response}
+import com.twitter.finagle.client.DefaultPool
+import com.twitter.finagle.client.EndpointerModule
+import com.twitter.finagle.client.StackClient
+import com.twitter.finagle.http.Request
+import com.twitter.finagle.http.Response
 import com.twitter.finagle.param.Stats
 import com.twitter.finagle.pool.SingletonPool
 import com.twitter.finagle.stack.Endpoint
@@ -197,7 +200,18 @@ private final class H2Pool(params: Params, stackFragment: Stack[ServiceFactory[R
     val singletonService: Future[Service[Request, Response]] = svcFactory()
 
     // Wrap our singleton service in a `RefCountedFactory` so that
-    // it can be safely shared.
-    singletonService.map(new RefCountedFactory[Request, Response](_))
+    // it can be safely shared. The stack fragment made above is closed with the session.
+    singletonService.transform {
+      case Return(svc) =>
+        val session = new ServiceProxy(svc) {
+          override def close(deadline: Time): Future[Unit] =
+            Closable.sequence(svc, svcFactory).close(deadline)
+        }
+        Future.value(new RefCountedFactory[Request, Response](session))
+
+      case Throw(e) =>
+        svcFactory.close()
+        Future.exception(e)
+    }
   }
 }
