@@ -2,5 +2,5 @@
 
 owners:
   - jillianc
-  - mbezoyan
-  - tapans
+  - csl-team:ldap
+  - tfe-team:ldap
